@@ -1,0 +1,62 @@
+import streamlit as st
+import numpy as np
+import cv2
+import requests
+import os
+from tensorflow.keras.models import load_model
+from tensorflow.keras.applications.efficientnet import preprocess_input
+
+# 🔥 MODEL DOWNLOAD
+MODEL_URL = "PASTE_YOUR_URL_HERE"
+
+if not os.path.exists("model.keras"):
+    with open("model.keras", "wb") as f:
+        f.write(requests.get(MODEL_URL).content)
+
+# 🔥 LOAD MODEL
+model = load_model("model.keras")
+
+class_names = ['No_Defect', 'Minor_Defect', 'Major_Defect']
+
+def reduce_noise(img):
+    return cv2.bilateralFilter(img, 9, 75, 75)
+
+def extract_roi(img, roi_size=160):
+    h, w, _ = img.shape
+    cx, cy = w // 2, h // 2
+    half = roi_size // 2
+    roi = img[cy-half:cy+half, cx-half:cx+half]
+
+    if roi.size == 0:
+        return img
+
+    return reduce_noise(roi)
+
+def predict(img):
+    img = cv2.resize(img, (224,224))
+    img = preprocess_input(img.astype(np.float32))
+    img = np.expand_dims(img, axis=0)
+
+    pred = model.predict(img)
+    idx = np.argmax(pred[0])
+
+    return class_names[idx], float(pred[0][idx])
+
+st.title("🍎 Thermal Fruit Disease Detection")
+
+uploaded_file = st.file_uploader("Upload Image", type=["jpg","png","jpeg"])
+
+if uploaded_file is not None:
+    file_bytes = np.asarray(bytearray(uploaded_file.read()), dtype=np.uint8)
+    img = cv2.imdecode(file_bytes, 1)
+    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+    st.image(img, caption="Uploaded Image")
+
+    roi = extract_roi(img)
+    st.image(roi, caption="ROI Image")
+
+    if st.button("Predict"):
+        label, conf = predict(roi)
+        st.success(f"Prediction: {label}")
+        st.info(f"Confidence: {conf:.2f}")
